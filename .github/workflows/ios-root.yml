@@ -41,15 +41,16 @@ jobs:
 
       - name: Install ipsw
         run: |
-          URL="$(curl -fsSL https://api.github.com/repos/blacktop/ipsw/releases/latest | jq -r '.assets[] | select(.name | test("linux_x86_64.tar.gz$")) | .browser_download_url' | head -n 1)"
-          test -n "$URL"
-          curl -fL "$URL" -o /tmp/ipsw.tar.gz
+          IPSW_VERSION="3.1.763"
+          curl -fL --retry 3 --retry-all-errors \
+            "https://github.com/blacktop/ipsw/releases/download/v${IPSW_VERSION}/ipsw_${IPSW_VERSION}_linux_x86_64.tar.gz" \
+            -o /tmp/ipsw.tar.gz
           mkdir -p /tmp/ipsw-bin
           tar -xzf /tmp/ipsw.tar.gz -C /tmp/ipsw-bin
           IPSW_BIN="$(find /tmp/ipsw-bin -type f -name ipsw -executable -print -quit)"
           test -n "$IPSW_BIN"
           sudo install "$IPSW_BIN" /usr/local/bin/ipsw
-          ipsw version || ipsw --help | head -n 5
+          ipsw version
 
       - name: Download the three iPhone X iOS 16.7.16 DMGs
         run: |
