@@ -61,11 +61,15 @@ jobs:
             --pattern '087-86698-044\.dmg|087-86593-047\.dmg|087-86715-047\.dmg' \
             --flat --output firmware --confirm
           for name in 087-86698-044.dmg 087-86593-047.dmg 087-86715-047.dmg; do
-            test -s "firmware/$name" || {
+            source="$(find firmware -type f -name "$name" -print -quit)"
+            if [ -z "$source" ] || [ ! -s "$source" ]; then
               echo "::error::Missing expected IPSW component: $name"
-              find firmware -maxdepth 3 -type f -printf '%p (%s bytes)\n'
+              find firmware -maxdepth 4 -type f -printf '%p (%s bytes)\n'
               exit 1
-            }
+            fi
+            if [ "$source" != "firmware/$name" ]; then
+              cp "$source" "firmware/$name"
+            fi
           done
           sha256sum firmware/*.dmg
           df -h /
