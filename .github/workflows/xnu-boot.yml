@@ -55,7 +55,7 @@ jobs:
       - name: Build temporary fastboot boot image
         run: |
           cd shim
-          CROSS_COMPILE=aarch64-linux-gnu- ./build_xnu.sh ../out/payload.bin
+          CROSS_COMPILE=aarch64-linux-gnu- bash ./build_xnu.sh ../out/payload.bin
           test -s out/xnu/xnu-boot.img
           sha256sum out/xnu/xnu-boot.img
 
