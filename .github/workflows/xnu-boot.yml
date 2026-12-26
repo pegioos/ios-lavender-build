@@ -7,10 +7,13 @@ on:
         description: Public URL of the stock lavender boot.img release asset
         required: true
         default: https://github.com/pegioos/ios-lavender-build/releases/download/Idk/boot.img
+      kernel_url:
+        description: Public URL of kernel.development.sweet release asset
+        required: true
+        default: https://github.com/pegioos/ios-lavender-build/releases/download/Idk/kernel.development.sweet
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: xnu-boot-${{ github.ref }}
@@ -31,37 +34,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu python3
 
-      - name: Download stock boot image
+      - name: Download stock boot image and XNU kernel
         env:
           BOOT_IMG_URL: ${{ inputs.boot_img_url }}
+          KERNEL_URL: ${{ inputs.kernel_url }}
         run: |
           mkdir -p backup out
           curl --fail --location --retry 3 "$BOOT_IMG_URL" -o backup/boot.img
+          curl --fail --location --retry 3 "$KERNEL_URL" -o out/kernel.development.sweet
           test -s backup/boot.img
-
-      - name: Download XNU kernel artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          RUNS=$(gh run list --limit 50 --json databaseId,status,conclusion,workflowName)
-          echo "Recent workflow runs:"
-          echo "$RUNS" | jq -r '.[] | [.databaseId, .workflowName, .status, .conclusion] | @tsv'
-          RUN_ID=$(echo "$RUNS" | jq -r '[.[] | select((.workflowName | ascii_downcase) == "xnu" and .status == "completed")][0].databaseId // empty')
-          if [ -z "$RUN_ID" ]; then
-            echo "::error::No completed XNU workflow run was found. Check the workflow name and run XNU once."
-            exit 1
-          fi
-          echo "Using completed XNU workflow run: $RUN_ID"
-          gh run download "$RUN_ID" --name xnu-kernel --dir xnu-artifact
-          KERNEL=$(find xnu-artifact -type f -name 'kernel.development.sweet' -print -quit)
-          if [ -z "$KERNEL" ]; then
-            echo "::error::The selected run has no kernel.development.sweet in its xnu-kernel artifact."
-            find xnu-artifact -maxdepth 4 -type f -print || true
-            exit 1
-          fi
-          mkdir -p out
-          cp "$KERNEL" out/kernel.development.sweet
-          ls -lh out/kernel.development.sweet
+          test -s out/kernel.development.sweet
+          ls -lh backup/boot.img out/kernel.development.sweet
 
       - name: Generate Apple Device Tree and SWEETXNU payload
         run: |
