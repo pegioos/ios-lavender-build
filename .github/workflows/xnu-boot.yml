@@ -46,7 +46,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          RUN_ID=$(gh run list --branch lavender --status completed --limit 50 --json databaseId,workflowName,headBranch,conclusion --jq '[.[] | select(.workflowName == "xnu" and .headBranch == "lavender" and .conclusion == "success")][0].databaseId')
+          # Manual XNU runs may have been started from the default branch, so do not restrict by branch.
+          RUN_ID=$(gh run list --workflow xnu.yml --status success --limit 20 --json databaseId --jq '.[0].databaseId')
           if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
             echo "::error::No successful xnu.yml run found on lavender. Run the xnu workflow first."
             exit 1
