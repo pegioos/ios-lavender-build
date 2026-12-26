@@ -31,33 +31,32 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu python3
 
-      - name: Download stock boot image and extract lavender DTB
+      - name: Download stock boot image
         env:
           BOOT_IMG_URL: ${{ inputs.boot_img_url }}
         run: |
           mkdir -p backup out
           curl --fail --location --retry 3 "$BOOT_IMG_URL" -o backup/boot.img
           test -s backup/boot.img
-          python3 tools/extract_dtb.py out/lavender-stock.dtb --source stock
-          test -s out/lavender-stock.dtb
-          echo "Stock DTB extracted successfully"
 
-      - name: Download latest successful XNU kernel artifact
+      - name: Download XNU kernel artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Manual XNU runs may have been started from the default branch, so do not restrict by branch.
-          RUN_ID=$(gh run list --workflow xnu.yml --status success --limit 20 --json databaseId --jq '.[0].databaseId')
-          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-            echo "::error::No successful xnu.yml run found on lavender. Run the xnu workflow first."
+          RUNS=$(gh run list --limit 50 --json databaseId,status,conclusion,workflowName)
+          echo "Recent workflow runs:"
+          echo "$RUNS" | jq -r '.[] | [.databaseId, .workflowName, .status, .conclusion] | @tsv'
+          RUN_ID=$(echo "$RUNS" | jq -r '[.[] | select((.workflowName | ascii_downcase) == "xnu" and .status == "completed")][0].databaseId // empty')
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::No completed XNU workflow run was found. Check the workflow name and run XNU once."
             exit 1
           fi
-          echo "Using XNU workflow run: $RUN_ID"
+          echo "Using completed XNU workflow run: $RUN_ID"
           gh run download "$RUN_ID" --name xnu-kernel --dir xnu-artifact
           KERNEL=$(find xnu-artifact -type f -name 'kernel.development.sweet' -print -quit)
           if [ -z "$KERNEL" ]; then
-            echo "::error::kernel.development.sweet was not found in the xnu-kernel artifact."
-            find xnu-artifact -maxdepth 3 -type f -print
+            echo "::error::The selected run has no kernel.development.sweet in its xnu-kernel artifact."
+            find xnu-artifact -maxdepth 4 -type f -print || true
             exit 1
           fi
           mkdir -p out
@@ -72,9 +71,10 @@ jobs:
 
       - name: Build temporary fastboot boot image
         run: |
-          CROSS_COMPILE=aarch64-linux-gnu- bash shim/build_xnu.sh out/payload.bin
-          test -s shim/out/xnu/xnu-boot.img
-          sha256sum shim/out/xnu/xnu-boot.img
+          cd shim
+          CROSS_COMPILE=aarch64-linux-gnu- ./build_xnu.sh ../out/payload.bin
+          test -s out/xnu/xnu-boot.img
+          sha256sum out/xnu/xnu-boot.img
 
       - name: Upload xnu-boot.img
         uses: actions/upload-artifact@v4
