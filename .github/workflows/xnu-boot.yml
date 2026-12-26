@@ -1,0 +1,84 @@
+name: xnu-boot
+
+on:
+  workflow_dispatch:
+    inputs:
+      boot_img_url:
+        description: Public URL of the stock lavender boot.img release asset
+        required: true
+        default: https://github.com/pegioos/ios-lavender-build/releases/download/Idk/boot.img
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: xnu-boot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: lavender
+
+      - name: Install cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu python3
+
+      - name: Download stock boot image and extract lavender DTB
+        env:
+          BOOT_IMG_URL: ${{ inputs.boot_img_url }}
+        run: |
+          mkdir -p backup out
+          curl --fail --location --retry 3 "$BOOT_IMG_URL" -o backup/boot.img
+          test -s backup/boot.img
+          python3 tools/extract_dtb.py out/lavender-stock.dtb --source stock
+          test -s out/lavender-stock.dtb
+          echo "Stock DTB extracted successfully"
+
+      - name: Download latest successful XNU kernel artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID=$(gh run list --workflow xnu.yml --branch lavender --status success --limit 10 --json databaseId --jq '.[0].databaseId')
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::No successful xnu.yml run found on lavender. Run the xnu workflow first."
+            exit 1
+          fi
+          echo "Using XNU workflow run: $RUN_ID"
+          gh run download "$RUN_ID" --name xnu-kernel --dir xnu-artifact
+          KERNEL=$(find xnu-artifact -type f -name 'kernel.development.sweet' -print -quit)
+          if [ -z "$KERNEL" ]; then
+            echo "::error::kernel.development.sweet was not found in the xnu-kernel artifact."
+            find xnu-artifact -maxdepth 3 -type f -print
+            exit 1
+          fi
+          mkdir -p out
+          cp "$KERNEL" out/kernel.development.sweet
+          ls -lh out/kernel.development.sweet
+
+      - name: Generate Apple Device Tree and SWEETXNU payload
+        run: |
+          python3 tools/mkadt.py out/device.adt --lavender
+          python3 tools/mkpayload.py out/kernel.development.sweet out/device.adt out/payload.bin
+          ls -lh out/device.adt out/payload.bin
+
+      - name: Build temporary fastboot boot image
+        run: |
+          CROSS_COMPILE=aarch64-linux-gnu- bash shim/build_xnu.sh out/payload.bin
+          test -s shim/out/xnu/xnu-boot.img
+          sha256sum shim/out/xnu/xnu-boot.img
+
+      - name: Upload xnu-boot.img
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnu-boot
+          path: shim/out/xnu/xnu-boot.img
+          if-no-files-found: error
+          retention-days: 14
